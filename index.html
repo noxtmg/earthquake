@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Monitor Trzęsień Ziemi USGS (Na żywo)</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --card: #1e293b;
+            --text: #f8fafc;
+            --muted: #94a3b8;
+            --accent: #38bdf8;
+            --danger: #ef4444;
+            --warning: #f59e0b;
+            --success: #10b981;
+            --border: #334155;
+        }
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            padding: 20px;
+            line-height: 1.5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 15px;
+            margin-bottom: 24px;
+            padding-bottom: 16px;
+            border-bottom: 1px solid var(--border);
+        }
+        h1 {
+            font-size: 1.6rem;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .badge-live {
+            background: rgba(239, 68, 68, 0.2);
+            color: var(--danger);
+            border: 1px solid var(--danger);
+            font-size: 0.75rem;
+            padding: 2px 8px;
+            border-radius: 999px;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+        .controls {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            background: var(--card);
+            padding: 20px;
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            margin-bottom: 24px;
+        }
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        label {
+            font-size: 0.85rem;
+            color: var(--muted);
+            font-weight: 500;
+        }
+        select, input, button {
+            background: var(--bg);
+            color: var(--text);
+            border: 1px solid var(--border);
+            padding: 10px 12px;
+            border-radius: 8px;
+            font-size: 0.95rem;
+            outline: none;
+        }
+        select:focus, input:focus {
+            border-color: var(--accent);
+        }
+        button {
+            background: var(--accent);
+            color: #0f172a;
+            font-weight: 600;
+            cursor: pointer;
+            border: none;
+            transition: opacity 0.2s;
+            align-self: flex-end;
+        }
+        button:hover {
+            opacity: 0.9;
+        }
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 15px;
+            margin-bottom: 24px;
+        }
+        .stat-card {
+            background: var(--card);
+            padding: 18px;
+            border-radius: 12px;
+            border: 1px solid var(--border);
+        }
+        .stat-title {
+            font-size: 0.85rem;
+            color: var(--muted);
+        }
+        .stat-value {
+            font-size: 1.8rem;
+            font-weight: 700;
+            margin-top: 4px;
+            color: var(--accent);
+        }
+        .chart-container {
+            background: var(--card);
+            padding: 20px;
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            margin-bottom: 24px;
+            height: 320px;
+            position: relative;
+        }
+        .table-wrapper {
+            background: var(--card);
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            overflow-x: auto;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+        }
+        th, td {
+            padding: 14px 16px;
+            border-bottom: 1px solid var(--border);
+        }
+        th {
+            background: rgba(15, 23, 42, 0.5);
+            color: var(--muted);
+            font-size: 0.85rem;
+            text-transform: uppercase;
+        }
+        tr:hover {
+            background: rgba(255, 255, 255, 0.02);
+        }
+        .mag-pill {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 6px;
+            font-weight: 700;
+            font-size: 0.9rem;
+        }
+        .mag-low { background: rgba(16, 185, 129, 0.2); color: var(--success); }
+        .mag-med { background: rgba(245, 158, 11, 0.2); color: var(--warning); }
+        .mag-high { background: rgba(239, 68, 68, 0.2); color: var(--danger); }
+        
+        .status-box {
+            padding: 16px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            display: none;
+        }
+        .status-error {
+            background: rgba(239, 68, 68, 0.15);
+            border: 1px solid var(--danger);
+            color: #fca5a5;
+        }
+        .status-loading {
+            background: rgba(56, 189, 248, 0.15);
+            border: 1px solid var(--accent);
+            color: var(--accent);
+            text-align: center;
+        }
+        a {
+            color: var(--accent);
+            text-decoration: none;
+        }
+        a:hover {
+            text-decoration: underline;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>🌍 Globalny Monitor Sejsmiczny <span class="badge-live">USGS API Live</span></h1>
+        <div style="font-size: 0.85rem; color: var(--muted);">Źródło: United States Geological Survey</div>
+    </header>
+
+    <div id="loadingBox" class="status-box status-loading">⏳ Pobieranie aktualnych danych sejsmicznych z serwerów USGS...</div>
+    <div id="errorBox" class="status-box status-error"></div>
+
+    <div class="controls">
+        <div class="control-group">
+            <label for="timeRange">Przedział czasowy (pobieranie z API):</label>
+            <select id="timeRange">
+                <option value="all_hour">Ostatnia godzina</option>
+                <option value="all_day" selected>Ostatnie 24 godziny</option>
+                <option value="2.5_week">Ostatnie 7 dni (Magnituda 2.5+)</option>
+                <option value="4.5_month">Ostatnie 30 dni (Magnituda 4.5+)</option>
+            </select>
+        </div>
+
+        <div class="control-group">
+            <label for="minMag">Minimalna magnituda: <span id="magVal">2.0</span></label>
+            <input type="range" id="minMag" min="0" max="8" step="0.5" value="2.0">
+        </div>
+
+        <div class="control-group">
+            <label for="searchRegion">Filtruj region / lokalizację:</label>
+            <input type="text" id="searchRegion" placeholder="np. Japan, Alaska, Chile...">
+        </div>
+
+        <div class="control-group">
+            <label for="sortBy">Sortuj tabelę według:</label>
+            <select id="sortBy">
+                <option value="time">Najnowsze</option>
+                <option value="mag">Najsilniejsze (Magnituda)</option>
+                <option value="depth">Najgłębsze (km)</option>
+            </select>
+        </div>
+
+        <button id="refreshBtn">🔄 Odśwież dane</button>
+    </div>
+
+    <div class="stats-grid">
+        <div class="stat-card">
+            <div class="stat-title">Liczba wstrząsów (po filtrach)</div>
+            <div class="stat-value" id="statCount">-</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-title">Najsilniejszy wstrząs</div>
+            <div class="stat-value" id="statMaxMag">-</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-title">Średnia głębokość ogniska</div>
+            <div class="stat-value" id="statAvgDepth">-</div>
+        </div>
+    </div>
+
+    <div class="chart-container">
+        <canvas id="quakeChart"></canvas>
+    </div>
+
+    <div class="table-wrapper">
+        <table>
+            <thead>
+                <tr>
+                    <th>Magnituda</th>
+                    <th>Lokalizacja</th>
+                    <th>Data i czas (lokalny)</th>
+                    <th>Głębokość</th>
+                    <th>Szczegóły</th>
+                </tr>
+            </thead>
+            <tbody id="quakeTableBody">
+                <!-- Wiersze generowane dynamicznie -->
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    let rawEarthquakes = [];
+    let chartInstance = null;
+
+    const elements = {
+        timeRange: document.getElementById('timeRange'),
+        minMag: document.getElementById('minMag'),
+        magVal: document.getElementById('magVal'),
+        searchRegion: document.getElementById('searchRegion'),
+        sortBy: document.getElementById('sortBy'),
+        refreshBtn: document.getElementById('refreshBtn'),
+        loadingBox: document.getElementById('loadingBox'),
+        errorBox: document.getElementById('errorBox'),
+        tableBody: document.getElementById('quakeTableBody'),
+        statCount: document.getElementById('statCount'),
+        statMaxMag: document.getElementById('statMaxMag'),
+        statAvgDepth: document.getElementById('statAvgDepth')
+    };
+
+    // Pobieranie danych z publicznego API USGS (bez wymaganych kluczy API, pełne wsparcie CORS)
+    async function fetchEarthquakes() {
+        const feed = elements.timeRange.value;
+        const url = `https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/${feed}.geojson`;
+
+        showLoading(true);
+        showError(null);
+
+        try {
+            const response = await fetch(url);
+            
+            if (!response.ok) {
+                throw new Error(`Błąd serwera HTTP: ${response.status} (${response.statusText})`);
+            }
+
+            const data = await response.json();
+
+            if (!data || !Array.isArray(data.features)) {
+                throw new Error("Otrzymano nieprawidłowy format danych z API.");
+            }
+
+            rawEarthquakes = data.features.map(item => ({
+                id: item.id,
+                mag: item.properties.mag ?? 0,
+                place: item.properties.place || "Nieznana lokalizacja",
+                time: item.properties.time,
+                url: item.properties.url,
+                depth: item.geometry?.coordinates?.[2] ?? 0
+            }));
+
+            applyFiltersAndRender();
+        } catch (err) {
+            console.error("Błąd pobierania:", err);
+            showError(`Nie udało się pobrać danych sejsmicznych. Szczegóły: ${err.message}. Sprawdź połączenie z internetem i spróbuj ponownie.`);
+            rawEarthquakes = [];
+            applyFiltersAndRender();
+        } finally {
+            showLoading(false);
+        }
+    }
+
+    function applyFiltersAndRender() {
+        const minMagnitude = parseFloat(elements.minMag.value);
+        const query = elements.searchRegion.value.trim().toLowerCase();
+        const sortMethod = elements.sortBy.value;
+
+        elements.magVal.textContent = minMagnitude.toFixed(1);
+
+        // Filtrowanie
+        let filtered = rawEarthquakes.filter(q => {
+            const matchesMag = q.mag >= minMagnitude;
+            const matchesRegion = q.place.toLowerCase().includes(query);
+            return matchesMag && matchesRegion;
+        });
+
+        // Sortowanie
+        filtered.sort((a, b) => {
+            if (sortMethod === 'mag') return b.mag - a.mag;
+            if (sortMethod === 'depth') return b.depth - a.depth;
+            return b.time - a.time;
+        });
+
+        updateStats(filtered);
+        renderChart(filtered);
+        renderTable(filtered);
+    }
+
+    function updateStats(data) {
+        elements.statCount.textContent = data.length;
+
+        if (data.length === 0) {
+            elements.statMaxMag.textContent = "-";
+            elements.statAvgDepth.textContent = "-";
+            return;
+        }
+
+        const maxMag = Math.max(...data.map(q => q.mag));
+        const avgDepth = data.reduce((sum, q) => sum + q.depth, 0) / data.length;
+
+        elements.statMaxMag.textContent = `${maxMag.toFixed(1)} M`;
+        elements.statAvgDepth.textContent = `${avgDepth.toFixed(1)} km`;
+    }
+
+    function renderChart(data) {
+        const ctx = document.getElementById('quakeChart').getContext('2d');
+        
+        // Wybieramy top 15 najsilniejszych z przefiltrowanego zbioru dla czytelności wykresu
+        const topData = [...data]
+            .sort((a, b) => b.mag - a.mag)
+            .slice(0, 15);
+
+        const labels = topData.map(q => {
+            const shortPlace = q.place.split(',').pop().trim();
+            return shortPlace.length > 20 ? shortPlace.substring(0, 20) + '...' : shortPlace;
+        });
+        const magnitudes = topData.map(q => q.mag);
+        const bgColors = magnitudes.map(m => 
+            m >= 5.0 ? 'rgba(239, 68, 68, 0.7)' : 
+            m >= 3.5 ? 'rgba(245, 158, 11, 0.7)' : 
+                       'rgba(56, 189, 248, 0.7)'
+        );
+
+        if (chartInstance) {
+            chartInstance.destroy();
+        }
+
+        chartInstance = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: 'Magnituda (Top 15 najsilniejszych w wybranym filtrze)',
+                    data: magnitudes,
+                    backgroundColor: bgColors,
+                    borderRadius: 6
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        labels: { color: '#f8fafc' }
+                    },
+                    tooltip: {
+                        callbacks: {
+                            afterLabel: function(context) {
+                                const item = topData[context.dataIndex];
+                                return `Pełna lokalizacja: ${item.place}\nGłębokość: ${item.depth.toFixed(1)} km`;
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        grid: { color: '#334155' },
+                        ticks: { color: '#94a3b8' },
+                        title: { display: true, text: 'Magnituda (skala Richtera)', color: '#94a3b8' }
+                    },
+                    x: {
+                        grid: { display: false },
+                        ticks: { color: '#94a3b8' }
+                    }
+                }
+            }
+        });
+    }
+
+    function renderTable(data) {
+        elements.tableBody.innerHTML = '';
+
+        if (data.length === 0) {
+            elements.tableBody.innerHTML = `
+                <tr>
+                    <td colspan="5" style="text-align: center; color: var(--muted); padding: 30px;">
+                        Brak trzęsień ziemi spełniających kryteria filtrowania.
+                    </td>
+                </tr>`;
+            return;
+        }
+
+        // Ograniczenie renderowania tabeli do 100 rekordów dla płynności UI
+        const displayData = data.slice(0, 100);
+
+        const fragment = document.createDocumentFragment();
+        displayData.forEach(q => {
+            const tr = document.createElement('tr');
+            
+            let magClass = 'mag-low';
+            if (q.mag >= 5.0) magClass = 'mag-high';
+            else if (q.mag >= 3.5) magClass = 'mag-med';
+
+            const dateStr = new Date(q.time).toLocaleString('pl-PL', {
+                day: '2-digit', month: '2-digit', year: 'numeric',
+                hour: '2-digit', minute: '2-digit'
+            });
+
+            tr.innerHTML = `
+                <td><span class="mag-pill ${magClass}">${q.mag.toFixed(1)}</span></td>
+                <td>${escapeHTML(q.place)}</td>
+                <td>${dateStr}</td>
+                <td>${q.depth.toFixed(1)} km</td>
+                <td><a href="${q.url}" target="_blank" rel="noopener noreferrer">Raport USGS ↗</a></td>
+            `;
+            fragment.appendChild(tr);
+        });
+
+        elements.tableBody.appendChild(fragment);
+    }
+
+    function showLoading(isLoading) {
+        elements.loadingBox.style.display = isLoading ? 'block' : 'none';
+    }
+
+    function showError(message) {
+        if (message) {
+            elements.errorBox.textContent = `⚠️ ${message}`;
+            elements.errorBox.style.display = 'block';
+        } else {
+            elements.errorBox.style.display = 'none';
+        }
+    }
+
+    function escapeHTML(str) {
+        return str.replace(/[&<>'"]/g, tag => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+        }[tag]));
+    }
+
+    // Nasłuchiwanie zdarzeń
+    elements.timeRange.addEventListener('change', fetchEarthquakes);
+    elements.refreshBtn.addEventListener('click', fetchEarthquakes);
+    elements.minMag.addEventListener('input', applyFiltersAndRender);
+    elements.searchRegion.addEventListener('input', applyFiltersAndRender);
+    elements.sortBy.addEventListener('change', applyFiltersAndRender);
+
+    // Inicjalizacja przy starcie strony
+    fetchEarthquakes();
+</script>
+
+</body>
+</html>
